@@ -15,6 +15,10 @@ class UserController extends Controller
         return view('home');
     }
 
+    public function dashboard(){
+        return view('dashboard');
+    }
+
     public function login(){
         return view('auth.login');
     }
@@ -22,7 +26,7 @@ class UserController extends Controller
     public function loginStore(Request $req){
         $validate = $req->validate([
             'email'=> ['required', 'email'],
-            'password'=> ['required', 'min:6'],
+            'password'=> ['required'],
         ]);
 
         $user = User::where('email', $validate['email'])->whereNotNull('email_verified_at')->first();
@@ -70,8 +74,6 @@ class UserController extends Controller
         $user->otp_expire_at = now()->addMinutes(2);
         $user->save();
 
-        Auth::login($user);
-
         $req->session()->regenerate();
 
         session(['verify_email'=> $validate['email']]);
@@ -104,7 +106,7 @@ class UserController extends Controller
 
         Mail::to($userExist->email)->send(new SendOtpMail((string) $otp));
 
-        return redirect()->route('auth.verify-otp')->with('success', 'OTP sent to your email');
+        return redirect()->route('forgot.otp')->with('success', 'OTP sent to your email');
     }
 
     public function verifyRegisterOtp(){
@@ -132,7 +134,7 @@ class UserController extends Controller
             return redirect()->back()->with('error', 'Invalid Email');
         }
 
-        if(!$user->otp || $user->otp_expire_at || !Hash::check($validate['otp'], $user->otp) || $user->otp_expire_at->isPast()){
+        if(!$user->otp || !$user->otp_expire_at || !Hash::check($validate['otp'], $user->otp) || $user->otp_expire_at->isPast()){
             return redirect()->back()->with('error', 'Invalid or expired otp');
         }
 
@@ -143,11 +145,13 @@ class UserController extends Controller
 
         session()->forget('verify_email');
 
+        Auth::login($user);
+
         return redirect()->route('dashboard')->with('success', 'Email verified successfully');
     }
 
     public function verifyForgotPassOtp(){
-        if(!session()->has('forgot_pass')){
+        if(!session()->has('forgot_pass') || session()->has('isResetPass')){
             return redirect()->back();
         }
 
@@ -171,7 +175,7 @@ class UserController extends Controller
             return redirect()->back()->with('error', 'Invalid email');
         }
 
-        if(!$user->otp || $user->otp_expire_at || !Hash::check($validate['otp'], $user->otp) || $user->otp_expire_at->isPast()){
+        if(!$user->otp || !$user->otp_expire_at || !Hash::check($validate['otp'], $user->otp) || $user->otp_expire_at->isPast()){
             return redirect()->back()->with('error', 'Inavlid or expired otp');
         }
 
@@ -183,7 +187,29 @@ class UserController extends Controller
         session(['isResetPass'=> true]);
 
         return redirect()->route('reset.password')->with('success', 'Reset Password withing 2 Minutes');
+    }
 
+    public function resendOtp(Request $req){
+        $email = session('verify_email') ?? session('forgot_pass');
+
+        if (!$email) {
+            return redirect()->route('register')->with('error', 'Session expired. Please try again.');;
+        }
+
+        $user = User::where('email', $email)->first();
+
+        if(!$user){
+            return redirect()->route('register')->with('error', 'User not found');;
+        }
+
+        $otp = random_int(100000, 999999);
+        $user->otp = Hash::make((string) $otp);
+        $user->otp_expire_at = now()->addMinutes(2);
+        $user->save();
+
+        Mail::to($user->email)->send(new SendOtpMail((string) $otp));
+
+        return redirect()->back()->with('success', 'OTP resend successfully');
     }
 
     public function resetPass(){
@@ -210,7 +236,7 @@ class UserController extends Controller
             return redirect()->back()->with('error', 'Invalid email');
         }
 
-        if($user->password_expire_at || $user->password_expire_at->isPast()){
+        if(!$user->password_expire_at || $user->password_expire_at->isPast()){
             session()->forget(['forgot_pass', 'isResetPass']);
             return redirect()->route('forgot.password')->with('error', 'Time expired');
         }

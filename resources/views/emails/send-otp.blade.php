@@ -10,7 +10,7 @@
 
 <body>
     <h2>Use below otp to verify your email</h2>
-    <p>OTP: {$otp}</p>
+    <p>OTP: {{ $otp }}</p>
 </body>
 
 </html>
